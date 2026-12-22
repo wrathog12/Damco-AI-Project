@@ -11,7 +11,7 @@ Two things have to hold, and they fail in different ways:
    never be dropped mid-word, and must never get a 401.
 
 The HTTP half needs only `python main.py` running. The voice half (`--voice`) also
-synthesises speech with Cartesia and pushes it over aiortc, so it needs the same
+synthesises speech with Sarvam and pushes it over aiortc, so it needs the same
 keys `two_callers.py` does — and it is slow, one real spoken turn at a time. Run
 the server with a small allowance for it:
 

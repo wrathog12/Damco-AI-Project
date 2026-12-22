@@ -42,12 +42,38 @@ def ice_servers() -> list[IceServer]:
     without them it only ever offers host candidates, which is fine on localhost
     and fails across networks.
 
-    Credentials are not expressible here — `IceServer` takes `username` and
-    `credential` separately, and a URL-embedded password in an env var is a
-    secret in a log line waiting to happen. Add coturn explicitly when it goes
-    in.
+    TURN comes from its own three settings (`TURN_URLS`, `TURN_USERNAME`,
+    `TURN_CREDENTIAL`) rather than credentials embedded in a URL, which would be
+    a secret in a log line waiting to happen. On Render it is not optional: the
+    platform only routes inbound HTTP, so media has to relay through TURN.
     """
-    return [IceServer(urls=url) for url in settings.ice_servers if url]
+    servers = [IceServer(urls=url) for url in settings.ice_servers if url]
+    if settings.turn_urls:
+        servers.append(IceServer(
+            urls=list(settings.turn_urls),
+            username=settings.turn_username or None,
+            credential=settings.turn_credential or None,
+        ))
+    return servers
+
+
+def browser_ice_servers() -> list[dict]:
+    """The same servers in the browser's `RTCIceServer` shape.
+
+    Served by GET /api/ice-servers so the frontend never needs the TURN
+    credentials baked into its build. They are not secret from the browser —
+    any WebRTC client must hold them — but keeping them in one place means
+    rotating them is a backend env change, not a frontend rebuild.
+    """
+    out: list[dict] = [{"urls": url} for url in settings.ice_servers if url]
+    if settings.turn_urls:
+        entry: dict = {"urls": list(settings.turn_urls)}
+        if settings.turn_username:
+            entry["username"] = settings.turn_username
+        if settings.turn_credential:
+            entry["credential"] = settings.turn_credential
+        out.append(entry)
+    return out
 
 
 def create_transport(

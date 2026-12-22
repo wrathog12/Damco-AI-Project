@@ -14,10 +14,19 @@
  *     environment, or expose the value from a server route instead.
  */
 
-/** Base URL of the FastAPI backend, no trailing slash. */
-export const API_URL = (
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
-).replace(/\/+$/, "");
+/**
+ * Base URL of the FastAPI backend, no trailing slash.
+ *
+ * **Empty by default, meaning same-origin.** `next.config.ts` rewrites `/api/*`,
+ * `/chat` and `/health` to `BACKEND_URL` (Render in production, localhost:8000
+ * in development), so the browser only ever talks to the frontend's own domain.
+ * That keeps the identity cookies first-party — no CORS, no third-party-cookie
+ * blocking in Safari or Chrome.
+ *
+ * Set `NEXT_PUBLIC_API_URL` only to bypass the proxy and call the backend
+ * directly; the backend then needs `CORS_ORIGINS` and `COOKIE_SAMESITE=none`.
+ */
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/+$/, "");
 
 /**
  * Base URL for WebSocket connections, no trailing slash.
@@ -30,11 +39,12 @@ export const API_URL = (
 export const WS_URL = (
   process.env.NEXT_PUBLIC_WS_URL ?? API_URL.replace(/^http/, "ws")
 ).replace(/\/+$/, "");
+// (Unused today — the voice path is WebRTC and cards ride its data channel.)
 
 const withLeadingSlash = (path: string) =>
   path.startsWith("/") ? path : `/${path}`;
 
-/** `apiUrl("/health")` → `http://localhost:8000/health` */
+/** `apiUrl("/health")` → `/health` (proxied), or `${NEXT_PUBLIC_API_URL}/health` */
 export const apiUrl = (path: string) => `${API_URL}${withLeadingSlash(path)}`;
 
 /** `wsUrl("/ws/cards")` → `ws://localhost:8000/ws/cards` */

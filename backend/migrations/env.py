@@ -25,7 +25,10 @@ from config import settings  # noqa: E402
 from models import Base  # noqa: E402  — imports every model into the metadata
 
 config = context.config
-config.set_main_option("sqlalchemy.url", settings.sync_database_url)
+# `%` doubled: alembic's config is a ConfigParser, and a hosted provider's
+# password is often URL-encoded (`%40` …), which it would try to interpolate.
+config.set_main_option("sqlalchemy.url",
+                       settings.sync_database_url.replace("%", "%%"))
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

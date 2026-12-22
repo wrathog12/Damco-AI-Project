@@ -163,5 +163,6 @@ async def logout(request: Request, response: Response):
 
     kwargs = tokens.refresh_cookie_kwargs()
     response.delete_cookie(key=kwargs["key"], path=kwargs["path"],
-                           httponly=True, samesite=kwargs["samesite"])
+                           httponly=True, samesite=kwargs["samesite"],
+                           secure=kwargs["secure"])
     return {"signed_out": True}

@@ -23,7 +23,9 @@
 
 **Bhasha-Agent** is a production-grade, real-time voice assistant that helps Indian citizens discover government welfare schemes they are eligible for. Users simply **speak** — in Hindi, English, Hinglish, Bengali, Marathi, or other regional languages — and the agent responds conversationally, searching a curated corpus of **1,786 schemes** across **all Indian states** and Central Government programs.
 
-The system is **anonymous-first**: no login wall, no OTP screen before value is delivered. A first-time caller talks to the agent immediately. Login is what you do when you want *more* — saved profile, conversation memory, and a larger turn allowance. Newly Integrated Pipecat3.0
+The system is **anonymous-first**: no login wall, no OTP screen before value is delivered. A first-time caller talks to the agent immediately. Login is what you do when you want *more* — saved profile, conversation memory, and a larger turn allowance.
+
+The whole app is built to run on **free hosting tiers**: the frontend on Vercel, the backend on Render, Postgres on Neon and the vector index on Qdrant Cloud.
 
 ---
 
@@ -31,24 +33,23 @@ The system is **anonymous-first**: no login wall, no OTP screen before value is 
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
-│                    FRONTEND  (Next.js 16 + React 19)             │
+│              FRONTEND  (Next.js 16 + React 19)  — Vercel         │
 │                                                                  │
-│  ┌────────────┐  ┌───────────┐  ┌─────────┐  ┌──────────────┐   │
-│  │ Voice Orb  │  │ Text Chat │  │ Profile │  │ Scheme Cards │   │
-│  └─────┬──────┘  └─────┬─────┘  └────┬────┘  └──────┬───────┘   │
-│        │               │             │               │           │
-│        └───────┬───────┘             │      ┌────────┘           │
-│          Pipecat React SDK           │      │ RTVI Messages      │
-│          (WebRTC Transport)          │      │                    │
-├──────────────────────────────────────┼──────┼────────────────────┤
-│                                      │      │                    │
-│              BACKEND  (FastAPI + Pipecat 1.9)                    │
+│  ┌────────────┐  ┌──────────┐  ┌───────────┐  ┌──────────────┐   │
+│  │ Voice Aura │  │  Lyrics  │  │ Text Chat │  │ Scheme Card  │   │
+│  └─────┬──────┘  └────┬─────┘  └─────┬─────┘  └──────┬───────┘   │
+│        └──────────────┴──────┬───────┘               │           │
+│          Pipecat React SDK (WebRTC)   RTVI messages ─┘           │
+│          /api/*, /chat, /health proxied to the backend           │
+├──────────────────────────────────────────────────────────────────┤
+│                                                                  │
+│              BACKEND  (FastAPI + Pipecat 1.9)  — Render          │
 │                                                                  │
 │  POST /api/offer ──► PipelineWorker (one per caller)             │
 │  ┌───────────────────────────────────────────────────────────┐   │
 │  │  transport.input()                                        │   │
 │  │       ↓                                                   │   │
-│  │  STT (Deepgram Nova-3, multilingual)                      │   │
+│  │  STT (Sarvam Saaras v3, multilingual)                     │   │
 │  │       ↓                                                   │   │
 │  │  LanguageTagger  →  auto-detect & switch voice            │   │
 │  │       ↓                                                   │   │
@@ -56,9 +57,9 @@ The system is **anonymous-first**: no login wall, no OTP screen before value is 
 │  │       ↓                                                   │   │
 │  │  QuotaGate  →  per-turn metering & refusal                │   │
 │  │       ↓                                                   │   │
-│  │  LLM (Gemini 3.5 Flash-Lite)  →  tool calls              │   │
+│  │  LLM (Gemini 3.5 Flash-Lite)  →  tool calls               │   │
 │  │       ↓                                                   │   │
-│  │  TTS (Cartesia Sonic-3)  →  sentence-by-sentence          │   │
+│  │  TTS (Sarvam Bulbul v3)  →  sentence-by-sentence          │   │
 │  │       ↓                                                   │   │
 │  │  transport.output()  →  CallCloser                        │   │
 │  └───────────────────────────────────────────────────────────┘   │
@@ -66,12 +67,12 @@ The system is **anonymous-first**: no login wall, no OTP screen before value is 
 │               ┌───────────┴───────────┐                          │
 │               ▼                       ▼                          │
 │  ┌──────────────────────┐  ┌──────────────────────┐              │
-│  │  PostgreSQL 17       │  │  Qdrant 1.12         │              │
+│  │  PostgreSQL (Neon)   │  │  Qdrant (Cloud)      │              │
 │  │  ───────────────     │  │  ──────────────      │              │
 │  │  1,786 schemes       │  │  Dense + Sparse      │              │
 │  │  Translations (hi,   │  │  Hybrid search       │              │
-│  │    bn, mr)           │  │  RRF fusion           │              │
-│  │  User profiles       │  │  Hard state filters   │              │
+│  │    bn, mr)           │  │  RRF fusion          │              │
+│  │  User profiles       │  │  Hard state filters  │              │
 │  │  Conversations       │  │                      │              │
 │  │  OTP / Auth          │  │                      │              │
 │  └──────────────────────┘  └──────────────────────┘              │
@@ -88,12 +89,13 @@ The system is **anonymous-first**: no login wall, no OTP screen before value is 
 - **Sub-2s latency** via WebRTC (Pipecat transport), not WebSocket audio hacks
 - **Sentence-by-sentence streaming** — TTS begins on the first sentence while the LLM generates the next
 - **Barge-in support** — interrupt the agent mid-sentence and it instantly stops and listens
+- **Stop button** — cut the agent off without speaking over it; the call stays open
 - **Smart turn-taking** — `SmartTurnAnalyzerV3` with configurable endpointing prevents premature inference
 
 ### 🌐 Multilingual (7+ Languages)
 - Hindi, English, Hinglish, Bengali, Marathi — full voice + card translations
 - Tamil, Telugu, Gujarati, Kannada, Malayalam, Punjabi — voice switching supported
-- **Auto-detection** per utterance via Deepgram's `multi` mode
+- **Auto-detection** per utterance via Sarvam Saaras's language detection
 - **Script-aware matching** — Hinglish and Devanagari Hindi are the same *language* but different *scripts*
 
 ### 🧠 Intelligent Scheme Discovery
@@ -106,19 +108,27 @@ The system is **anonymous-first**: no login wall, no OTP screen before value is 
 ### 🔐 Privacy & Auth (DPDP Act Compliant)
 - **Anonymous-first** — no login wall; OTP login only when users want more turns or saved profiles
 - **AES-256-GCM encryption at rest** for all personal data (profiles, transcripts, eligibility reasons)
-- **Per-turn quota enforcement** — metered on both voice and text paths, same allowance
+- **Per-turn quota enforcement** — 10 free turns per rolling 24 hours anonymously, 100 after phone login; metered on both voice and text paths, enforced server-side
 - **OTP login** with HMAC-hashed codes, rotating refresh tokens, and family-based theft detection
 - **DPDP erasure** — `DELETE /api/me` cascades across all tables; three separate deletion endpoints
 - **Enforced retention** — transcripts 90 days, interactions 365 days, swept automatically
 
-### 🎨 Rich UI
-- **Voice Orb** with animated states (Ready → Listening → Processing → Speaking)
-- **Scheme cards** pushed in real-time via RTVI server messages with multilingual translations
-- **Text chat mode** alongside voice for accessibility
-- **Profile page** — save eligibility facts (state, age, income, caste) for persistent memory
-- **Eligible schemes page** — see all schemes you qualify for at a glance
-- **OTP login flow** — phone-based, with quota promotion on first login
-- **Dark/light theme** with design tokens and Tailwind CSS 4
+### 🎨 Minimal Voice-First UI
+- **Full-screen voice stage** on a black-and-blue canvas — the landing page *is* the assistant
+- **Voice-reactive art** — blue light that is pushed apart by sound: a black core swells with the voice and repels the glow outward (pure CSS, driven by live audio levels, no re-renders)
+- **Lyrics-style transcript** — the current sentence is large and bright, past lines fade upward, and the agent's line fills in word by word as it is actually spoken
+- **Three controls** — Talk/Mute, Stop (interrupt the agent) and End
+- **Scheme card** slides in over the call — a bottom sheet on phones, a side panel on desktop — with the amount you get up front, eligibility chips, a document checklist, and a pinned "Apply" button; switchable between English, हिन्दी, বাংলা and मराठी
+- **Text chat** one tap away ("Type instead") for noisy or shared rooms
+- **Profile, eligible-schemes and OTP login pages** in the same theme
+- **Eclipse logo** — a black disc over a glowing blue orb; also the favicon (SVG, `.ico` and Apple touch icon)
+
+### ☁️ Free-Tier Cloud Deployment
+- **Two services** — `frontend/` on Vercel, `backend/` on Render (`render.yaml` Blueprint)
+- **Same-origin API** — Vercel proxies `/api/*`, `/chat` and `/health` to Render, so cookies stay first-party and no CORS setup is needed
+- **Hosted-database friendly** — paste a Neon/Supabase/Render Postgres URL as-is; it is rewritten for asyncpg
+- **TURN support** — Render only routes HTTP, so call audio relays through a TURN server served to the browser by `/api/ice-servers`
+- Fits Render's free 512 MB (the backend idles at ~260 MB)
 
 ### 🧪 Comprehensive Test Suite
 - `verify_retrieval.py` — retrieval correctness, state-filter regression gate, NULL invariant
@@ -135,19 +145,21 @@ The system is **anonymous-first**: no login wall, no OTP screen before value is 
 
 | Layer | Technology | Role |
 |-------|-----------|------|
-| **Frontend** | Next.js 16, React 19, TypeScript, Tailwind CSS 4 | Voice UI, profile management, scheme browsing |
+| **Frontend** | Next.js 16, React 19, TypeScript, Tailwind CSS 4 | Voice stage, profile management, scheme browsing |
 | **Frontend SDK** | Pipecat React SDK + Small WebRTC Transport | Real-time voice session management |
 | **Backend** | FastAPI, Uvicorn, Pipecat 1.9 | REST API, WebRTC signalling, voice pipeline |
 | **LLM** | Gemini 3.5 Flash-Lite (`google-genai` SDK) | Conversational AI with native tool calling |
-| **Speech-to-Text** | Deepgram Nova-3 (streaming, multilingual) | Real-time transcription |
-| **Text-to-Speech** | Cartesia Sonic-3 | Natural multilingual voice synthesis |
+| **Speech-to-Text** | Sarvam Saaras v3 (streaming, multilingual) | Real-time transcription |
+| **Text-to-Speech** | Sarvam Bulbul v3 | Natural multilingual voice synthesis |
 | **Database** | PostgreSQL 17 (canonical store) | Schemes, translations, users, auth, profiles |
 | **Vector Search** | Qdrant 1.12 (dense + sparse hybrid) | Semantic scheme retrieval with RRF fusion |
 | **Embeddings** | Gemini Embedding API | Dense vectors for Qdrant index |
 | **Auth** | JWT (access) + Opaque rotating tokens (refresh) | Stateless verification + theft detection |
 | **Encryption** | AES-256-GCM with AAD binding | Personal data encryption at rest |
 | **ORM** | SQLAlchemy 2.0 (async) + Alembic | Schema management and migrations |
-| **Infrastructure** | Docker Compose | Postgres + Qdrant local setup |
+| **Hosting** | Vercel (frontend), Render (backend), Neon (Postgres), Qdrant Cloud | Free-tier production deployment |
+| **Local infrastructure** | Docker Compose | Postgres + Qdrant for development |
+| **Voice relay** | TURN (Metered.ca / Cloudflare) | WebRTC audio through Render's HTTP-only network |
 | **Ingestion** | myScheme API harvester → Postgres → Qdrant | Offline batch pipeline (1,786 schemes) |
 
 ---
@@ -155,10 +167,12 @@ The system is **anonymous-first**: no login wall, no OTP screen before value is 
 ## 📁 Project Structure
 
 ```
-bhasha-agent/
-├── backend/
+Damco-AI-Project/
+├── backend/                     # → Render
 │   ├── main.py                  # FastAPI app, endpoints, Pipecat worker
 │   ├── config.py                # Pydantic settings (all env vars)
+│   ├── requirements.txt
+│   ├── .python-version          # 3.12, read by Render
 │   ├── auth/                    # Identity, OTP, JWT, crypto
 │   │   ├── identity.py          # current_user — always succeeds
 │   │   ├── routes.py            # /api/auth/* endpoints
@@ -172,9 +186,9 @@ bhasha-agent/
 │   │   ├── llm.py               # Gemini chat + tool loop
 │   │   ├── prompts.py           # System prompt, few-shots, greeting
 │   │   ├── quota_gate.py        # Per-turn quota enforcement
-│   │   ├── stt.py               # Deepgram config
-│   │   ├── tts.py               # Cartesia config
-│   │   └── transport.py         # WebRTC transport setup
+│   │   ├── stt.py               # Sarvam STT (batch benchmark)
+│   │   ├── tts.py               # Sarvam TTS (batch benchmark)
+│   │   └── transport.py         # WebRTC transport + STUN/TURN servers
 │   ├── tools/                   # LLM tool implementations
 │   │   ├── registry.py          # Single source of truth for tools
 │   │   ├── search.py            # search_schemes
@@ -217,33 +231,38 @@ bhasha-agent/
 │   │   └── purge_expired.py     # Retention sweep
 │   └── embeddings/              # Embedding utilities
 │
-├── frontend/
+├── frontend/                    # → Vercel
+│   ├── next.config.ts           # Proxies /api/*, /chat, /health to BACKEND_URL
 │   ├── app/
-│   │   ├── page.tsx             # Main voice + text assistant
+│   │   ├── page.tsx             # Voice stage (landing page) + text mode
 │   │   ├── login/page.tsx       # OTP login flow
 │   │   ├── profile/page.tsx     # Eligibility facts form
 │   │   ├── schemes/page.tsx     # Eligible schemes list
 │   │   ├── privacy/page.tsx     # Privacy notice & consent
-│   │   ├── providers.tsx        # Session + auth + theme providers
+│   │   ├── providers.tsx        # Session, auth and language providers
 │   │   ├── layout.tsx           # Root layout, header, footer
-│   │   ├── globals.css          # Design tokens + Tailwind
+│   │   ├── globals.css          # Black-and-blue tokens, lyrics + logo styles
+│   │   ├── icon.svg             # Favicon (+ favicon.ico, apple-icon.png)
 │   │   └── components/
-│   │       ├── VoiceSession.tsx  # Pipecat React SDK session
-│   │       ├── VoiceOrb.tsx      # Animated voice indicator
-│   │       ├── TextChat.tsx      # Text chat interface
+│   │       ├── VoiceSession.tsx  # Call lifecycle, Talk/Stop/End controls
+│   │       ├── VoiceAura.tsx     # Voice-reactive gradient art
+│   │       ├── LyricsTranscript.tsx # Lyrics-style scrolling transcript
 │   │       ├── SchemeCard.tsx    # Multilingual scheme detail card
-│   │       ├── QuotaPill.tsx     # Turn quota display
+│   │       ├── TextChat.tsx      # Text chat interface
+│   │       ├── Logo.tsx          # Eclipse mark + wordmark
+│   │       ├── QuotaPill.tsx     # Turns-left display
 │   │       ├── SiteHeader.tsx    # Navigation header
-│   │       ├── SiteFooter.tsx    # Footer
-│   │       ├── LanguageSwitcher.tsx
-│   │       └── ThemeToggle.tsx
+│   │       ├── SiteFooter.tsx    # Footer (hidden on the voice stage)
+│   │       └── LanguageSwitcher.tsx
 │   └── lib/
 │       ├── api.ts               # Typed API client
 │       ├── types.ts             # TypeScript interfaces
 │       └── config.ts            # Endpoint configuration
 │
-├── docker-compose.yml           # Postgres 17 + Qdrant 1.12
-└── .env.example                 # All configuration variables
+├── render.yaml                  # Render Blueprint for the backend
+├── DEPLOYMENT.md                # Step-by-step free-tier deployment guide
+├── docker-compose.yml           # Local Postgres 17 + Qdrant 1.12
+└── .env.example                 # Infrastructure variables (see also backend/, frontend/)
 ```
 
 ---
@@ -252,16 +271,15 @@ bhasha-agent/
 
 ### Prerequisites
 
-- **Python 3.10+**, **Node.js 18+**, **Docker** (for Postgres & Qdrant)
+- **Python 3.12** (3.10+ works), **Node.js 20.9+**, **Docker** (for local Postgres & Qdrant)
 - API keys from:
 
 | Service | Purpose | Sign Up |
 |---------|---------|---------|
 | **Google AI (Gemini)** | LLM + Embeddings | [aistudio.google.com](https://aistudio.google.com/app/apikey) |
-| **Deepgram** | Speech-to-Text | [console.deepgram.com](https://console.deepgram.com) |
-| **Cartesia** | Text-to-Speech | [play.cartesia.ai](https://play.cartesia.ai/keys) |
+| **Sarvam AI** | Speech-to-Text + Text-to-Speech | [dashboard.sarvam.ai](https://dashboard.sarvam.ai) |
 
-### 1. Clone & Configure and startup 
+### 1. Clone & Configure
 
 ```bash
 git clone https://github.com/wrathog12/Damco-AI-Project.git
@@ -269,7 +287,7 @@ cd Damco-AI-Project
 
 # Configure environment variables
 cp .env.example .env              # Root: GEMINI_API_KEY, POSTGRES_*, QDRANT_*
-cp backend/.env.example backend/.env   # Backend: DEEPGRAM_API_KEY, CARTESIA_API_KEY
+cp backend/.env.example backend/.env   # Backend: SARVAM_API_KEY
 ```
 
 ### 2. Start Infrastructure
@@ -283,6 +301,7 @@ docker compose ps                 # Both should read "healthy"
 
 ```bash
 cd backend
+python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
 # Apply database migrations
@@ -300,9 +319,12 @@ python main.py                    # http://localhost:8000
 ```bash
 cd frontend
 npm install
-cp .env.example .env.local        # NEXT_PUBLIC_API_URL=http://localhost:8000
+cp .env.example .env.local        # BACKEND_URL=http://localhost:8000 (proxied)
 npm run dev                       # http://localhost:3000
 ```
+
+Open http://localhost:3000, tap the mic and ask. The page proxies API calls to
+the backend on :8000, so both must be running.
 
 ### 5. Quick Smoke Tests
 
@@ -321,6 +343,51 @@ open http://localhost:8000/client
 
 ---
 
+## ⚙️ Configuration
+
+Settings come from environment variables (or `.env` files). The ones you are most likely to touch:
+
+**Backend** (`backend/.env`; `GEMINI_API_KEY` and infrastructure values in the repo-root `.env`)
+
+| Variable | Purpose |
+|----------|---------|
+| `GEMINI_API_KEY` | LLM and embeddings |
+| `SARVAM_API_KEY` | Speech-to-text and text-to-speech (one key for both) |
+| `DATABASE_URL` | Postgres; a hosted provider's `postgres://…?sslmode=require` URL works as-is |
+| `QDRANT_URL`, `QDRANT_API_KEY` | Vector index (API key only for Qdrant Cloud) |
+| `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL` | Voice relay — required on Render |
+| `JWT_SECRET`, `PROFILE_ENCRYPTION_KEY` | Signing and encryption secrets; never change the encryption key after launch |
+| `COOKIE_SECURE`, `COOKIE_SAMESITE` | `true` / `lax` on HTTPS deployments |
+| `ANON_TURN_QUOTA`, `USER_TURN_QUOTA` | Free turns per 24 h (default 10 / 100) |
+| `STT_MODEL`, `TTS_MODEL`, `TTS_VOICE_ID` | Sarvam models and voice (default `saaras:v3`, `bulbul:v3`, `priya`) |
+
+**Frontend** (`frontend/.env.local`, or Vercel project settings)
+
+| Variable | Purpose |
+|----------|---------|
+| `BACKEND_URL` | Where the API proxy points: `http://localhost:8000` locally, your Render URL in production |
+
+---
+
+## ☁️ Deployment
+
+| Piece | Host | Folder |
+|-------|------|--------|
+| Frontend | Vercel (Hobby) | `frontend/` |
+| Backend | Render (Free web service, `render.yaml`) | `backend/` |
+| Postgres | Neon or Supabase (free) | — |
+| Vector index | Qdrant Cloud (free 1 GB) | — |
+| Voice relay | Metered.ca Open Relay or Cloudflare TURN | — |
+
+In short: create the databases, load the schemes into them from your machine,
+deploy the backend as a Render Blueprint, then import the repo on Vercel with
+**Root Directory `frontend`** and `BACKEND_URL` set to the Render URL.
+[DEPLOYMENT.md](DEPLOYMENT.md) has every step, including free-tier caveats
+(Render sleeps after 15 minutes idle; OTP codes go to the logs until an SMS
+provider is configured).
+
+---
+
 ## 🔌 API Endpoints
 
 ### Conversational Surface (never refuses — anonymous-first)
@@ -330,8 +397,12 @@ open http://localhost:8000/client
 | `GET` | `/health` | Corpus stats, privacy config, profiles enabled |
 | `POST` | `/chat` | Text chat with tool calling (optional `conversation_id`) |
 | `GET` | `/api/quota` | Turns remaining (establishes anonymous identity) |
+| `GET` | `/api/ice-servers` | STUN/TURN servers for the browser's WebRTC connection |
 | `POST` | `/api/offer` | WebRTC signalling — start a voice session |
+| `PATCH` | `/api/offer` | Trickle ICE candidates |
 | `GET` | `/client` | Pipecat dev UI for voice testing |
+
+During a call, the client can send the RTVI message `stop_speaking` to interrupt the agent (the Stop button).
 
 ### Account Surface (may refuse with 400/401/403/429)
 
@@ -399,14 +470,15 @@ The v2 rewrite addressed fundamental architectural flaws:
 |------|----------|-------------|
 | **Voice Framework** | FastRTC + hand-rolled WebRTC | Pipecat 1.9 (managed pipeline per caller) |
 | **LLM** | Groq (Llama-3.3-70B / gpt-oss-120b) | Gemini 3.5 Flash-Lite (`google-genai` native SDK) |
-| **TTS Model** | Cartesia Sonic-2 | Cartesia Sonic-3 (Sonic-2 is sunsetted) |
+| **STT / TTS** | Deepgram Nova-3 / Cartesia Sonic-2 | Sarvam Saaras v3 / Bulbul v3 (one key) |
 | **Knowledge Base** | In-memory JSON (172 schemes) | Postgres + Qdrant hybrid (1,786 schemes) |
 | **Session Isolation** | Global `conversation_history` (shared) | Per-caller `PipelineWorker` (isolated) |
 | **Card Delivery** | Separate WebSocket (`/ws/cards`) | RTVI server messages (same WebRTC transport) |
 | **Auth** | None | Anonymous-first + OTP login + JWT |
 | **Personal Data** | Not stored | AES-256-GCM encrypted profiles + transcripts |
 | **Quota** | None | Atomic per-turn metering, spoken refusal |
-| **Frontend** | Raw `RTCPeerConnection` | Pipecat React SDK |
+| **Frontend** | Raw `RTCPeerConnection` | Pipecat React SDK; full-screen voice stage with reactive art and lyrics-style transcript |
+| **Hosting** | Single local machine | Vercel + Render + Neon + Qdrant Cloud, free tiers |
 | **Data Ingestion** | Crawl4AI web scraper | myScheme API harvester (structured, resumable) |
 
 ---

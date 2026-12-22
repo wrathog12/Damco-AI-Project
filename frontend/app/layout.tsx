@@ -64,10 +64,8 @@ export const viewport: Viewport = {
   // Pinch-zoom stays available. Capping it is a common "app-like" default and it
   // is an accessibility failure for exactly the people this product is for.
   maximumScale: 5,
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f8f6f1" },
-    { media: "(prefers-color-scheme: dark)", color: "#1b1c24" },
-  ],
+  // One theme now (see globals.css): the browser chrome matches the canvas.
+  themeColor: "#05080f",
 };
 
 export default function RootLayout({
@@ -77,7 +75,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${inter.variable} ${devanagari.variable} ${bengali.variable} h-full antialiased`}
+      className={`${inter.variable} ${devanagari.variable} ${bengali.variable} dark h-full antialiased`}
     >
       <head>
         {/* Sets `.dark` before first paint. `suppressHydrationWarning` above is

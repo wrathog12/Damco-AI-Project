@@ -1,84 +1,60 @@
 """
-TTS wrapper — Cartesia Sonic for text-to-speech.
+TTS wrapper — Sarvam Bulbul for text-to-speech.
 Returns audio as numpy array (PCM int16).
 
-**Benchmark only**, like `voice/stt.py`. The live pipeline uses Pipecat's
-`CartesiaTTSService`; this exists so `test.py` can keep measuring the stages
-independently for P5's before/after comparison.
+**Benchmark and test-speech only**, like `voice/stt.py`. The live pipeline uses
+Pipecat's streaming `SarvamTTSService` (see `voice/pipeline.py`); this batch REST
+path exists so `test.py` can time the stage on its own, and so the live test
+scripts (`two_callers.py`, `barge_in.py`, `verify_quota.py`) can synthesise the
+utterances they play into a call.
 """
+import base64
+import io
+import wave
+
 import numpy as np
-from cartesia import Cartesia
+from sarvamai import SarvamAI
+
 from config import settings
 
-_client: Cartesia | None = None
+_client: SarvamAI | None = None
 
 
-def _get_client() -> Cartesia:
+def _get_client() -> SarvamAI:
     global _client
     if _client is None:
-        _client = Cartesia(api_key=settings.cartesia_api_key)
+        _client = SarvamAI(api_subscription_key=settings.sarvam_api_key)
     return _client
 
 
-def synthesize(text: str, sample_rate: int = 24000) -> np.ndarray:
+def _wav_to_pcm(wav_bytes: bytes) -> np.ndarray:
+    with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
+        return np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16)
+
+
+def synthesize(text: str, sample_rate: int = 24000,
+               language: str = "hi-IN") -> np.ndarray:
     """
-    Convert text to speech using Cartesia Sonic.
-    
+    Convert text to speech using Sarvam Bulbul.
+
     Args:
-        text: text to synthesize (any language Cartesia supports)
-        sample_rate: output sample rate (default 24000)
-    
+        text: text to synthesize
+        sample_rate: output sample rate (8000, 16000, 22050 or 24000)
+        language: Sarvam language code, e.g. "hi-IN", "en-IN", "bn-IN"
+
     Returns:
-        numpy array of audio samples (int16)
+        numpy array of audio samples (int16, mono)
     """
     if not text.strip():
         return np.array([], dtype=np.int16)
 
-    client = _get_client()
-
-    # Generate audio
-    output = client.tts.bytes(
-        model_id=settings.tts_model,
-        transcript=text,
-        voice={"mode": "id", "id": settings.tts_voice_id},
-        language="hi",
-        output_format={
-            "container": "raw",
-            "encoding": "pcm_s16le",
-            "sample_rate": sample_rate,
-        },
+    response = _get_client().text_to_speech.convert(
+        text=text,
+        target_language_code=language,
+        speaker=settings.tts_voice_id,
+        model=settings.tts_model,
+        speech_sample_rate=sample_rate,
     )
-
-    # tts.bytes() returns a generator of chunks in SDK v2.x
-    audio_bytes = b"".join(output)
-    audio = np.frombuffer(audio_bytes, dtype=np.int16)
-    return audio
-
-
-def synthesize_streaming(text: str, sample_rate: int = 24000):
-    """
-    Generator that yields audio chunks as they're generated.
-    Use this for lower time-to-first-audio.
-    
-    Yields:
-        numpy arrays of audio samples (int16)
-    """
-    if not text.strip():
-        return
-
-    client = _get_client()
-
-    # Stream audio chunks
-    for chunk in client.tts.sse(
-        model_id=settings.tts_model,
-        transcript=text,
-        voice={"mode": "id", "id": settings.tts_voice_id},
-        language="hi",
-        output_format={
-            "container": "raw",
-            "encoding": "pcm_s16le",
-            "sample_rate": sample_rate,
-        },
-    ):
-        if hasattr(chunk, "audio") and chunk.audio:
-            yield np.frombuffer(chunk.audio, dtype=np.int16)
+    # Long text comes back as several WAV chunks, each base64-encoded.
+    chunks = [_wav_to_pcm(base64.b64decode(a)) for a in response.audios]
+    return np.concatenate(chunks) if chunks else np.array([], dtype=np.int16)

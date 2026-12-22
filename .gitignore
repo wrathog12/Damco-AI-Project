@@ -11,6 +11,7 @@
 # ── All .md files EXCEPT root README.md ───────────────────
 *.md
 !/README.md
+!/DEPLOYMENT.md
 
 # ── Python Virtual Environments ───────────────────────────
 one/

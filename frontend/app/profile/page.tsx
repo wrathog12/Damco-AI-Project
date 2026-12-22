@@ -404,7 +404,7 @@ export default function ProfilePage() {
               href="/schemes"
               className={cn(
                 "flex items-center justify-between gap-3 rounded-xl border border-accent/35",
-                "bg-accent-soft px-4 py-3.5 font-semibold text-on-accent hover:bg-accent/25",
+                "bg-accent-soft px-4 py-3.5 font-semibold text-accent-strong hover:bg-accent/25",
               )}
             >
               <span>

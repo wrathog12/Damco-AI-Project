@@ -136,7 +136,7 @@ class Conversation(Base):
 
     turn_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0,
                                             server_default="0")
-    # Deepgram's report for the last utterance of the call. Stored so the recap
+    # The STT's report for the last utterance of the call. Stored so the recap
     # injected into the *next* session can be written in the right language
     # without waiting for the caller to speak first.
     language: Mapped[str | None] = mapped_column(String(8))

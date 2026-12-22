@@ -1,0 +1,60 @@
+# ══════════════════════════════════════════════════════════
+#  Render Blueprint — Bhasha-Agent backend (FastAPI + Pipecat)
+#
+#  Render dashboard → New → Blueprint → pick this repo. Render reads this file,
+#  creates the service from backend/ only, and asks for every `sync: false`
+#  value. The frontend is NOT here: it goes on Vercel (see DEPLOYMENT.md).
+#
+#  Free plan notes:
+#   • 512 MB RAM — the backend idles at ~260 MB, leaving room for a few calls.
+#   • Sleeps after 15 min without traffic; the first request then takes ~1 min.
+#   • Only HTTP reaches the service, so voice calls need TURN (TURN_* below).
+# ══════════════════════════════════════════════════════════
+services:
+  - type: web
+    name: bhasha-backend
+    runtime: python
+    plan: free
+    region: singapore          # closest Render region to India
+    rootDir: backend           # only rebuilds when backend/ changes
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    # Migrations run on every start (pre-deploy commands are a paid feature).
+    # `alembic upgrade head` is a no-op when the schema is already current.
+    startCommand: alembic upgrade head && python main.py
+    healthCheckPath: /health
+    envVars:
+      # ── Secrets: Render prompts for these on first deploy ──
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: DATABASE_URL        # Neon / Supabase string, pasted as-is
+        sync: false
+      - key: QDRANT_URL          # https://<cluster>.cloud.qdrant.io:6333
+        sync: false
+      - key: QDRANT_API_KEY
+        sync: false
+      - key: TURN_URLS
+        sync: false
+      - key: TURN_USERNAME
+        sync: false
+      - key: TURN_CREDENTIAL
+        sync: false
+      # ── Generated once by Render. Keep them: changing JWT_SECRET logs
+      #    everyone out; changing PROFILE_ENCRYPTION_KEY makes every stored
+      #    profile and transcript unreadable. ──
+      - key: JWT_SECRET
+        generateValue: true
+      - key: PROFILE_ENCRYPTION_KEY
+        generateValue: true
+      # ── Plain settings ──
+      - key: HOST
+        value: 0.0.0.0
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: COOKIE_SAMESITE
+        value: lax
+      - key: OTP_PROVIDER
+        value: stub
+      - key: CORS_ORIGINS      # only used if the browser calls Render directly
+        sync: false

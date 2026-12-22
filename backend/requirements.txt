@@ -1,9 +1,7 @@
 fastapi>=0.115.0
 uvicorn[standard]>=0.32.0
-deepgram-sdk>=3.7.0
-cartesia>=1.2.0
 pydantic>=2.9.0
-pydantic-settings>=2.6.0
+pydantic-settings>=2.7.0
 python-dotenv>=1.0.0
 websockets>=13.0
 numpy>=1.26.0
@@ -12,14 +10,15 @@ numpy>=1.26.0
 # Replaces fastrtc[vad] + gradio. Pinned: 1.9 moved VAD off TransportParams onto
 # LLMUserAggregatorParams and replaced PipelineTask/EndTaskFrame with
 # PipelineWorker/EndWorkerFrame, so a float here would break voice/pipeline.py.
-# The `deepgram-sdk` and `cartesia` pins above are still needed — the benchmark
-# in test.py calls those two SDKs directly for its batch STT/TTS baseline.
+# The `sarvam` extra provides STT (Saaras) and TTS (Bulbul) and pins the
+# `sarvamai` SDK, which voice/stt.py and voice/tts.py also call directly for the
+# batch benchmark in test.py and the test scripts' synthesised speech.
 #
 # `google` extra, not `groq`: the conversation model is Gemini Flash-Lite now
 # (see config.py's LLM block). It is what pulls in `google-genai`, which both
 # `voice/llm.py` and the embedding path in `embeddings/` import directly. The
 # `groq` pin is gone with the provider — nothing imports it any more.
-pipecat-ai[silero,deepgram,cartesia,google,webrtc]==1.9.0
+pipecat-ai[silero,sarvam,google,webrtc]==1.9.0
 pipecat-ai-prebuilt          # the dev client mounted at /client
 
 # ── Data layer (P0/P1) ──────────────────────────────────
@@ -28,6 +27,9 @@ asyncpg>=0.30.0
 psycopg2-binary>=2.9.10   # sync driver, used only by Alembic
 alembic>=1.14.0
 qdrant-client>=1.12.0
+# BM25 sparse vectors for hybrid search (search/sparse.py). Was imported but
+# missing from this file, so a clean install failed at startup.
+fastembed>=0.4.0
 
 # ── Auth (P3) ───────────────────────────────────────────
 # Access tokens only. The anonymous cookie and the OTP hashes use stdlib `hmac`

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <!-- Bhasha: an eclipse. Same drawing as app/components/Logo.tsx. -->
+  <defs>
+    <radialGradient id="light" cx="0.78" cy="0.2" r="0.95">
+      <stop offset="0" stop-color="#c9f3ff"/>
+      <stop offset="0.22" stop-color="#5fb6ff"/>
+      <stop offset="0.55" stop-color="#2f6bff"/>
+      <stop offset="1" stop-color="#3a1fb8"/>
+    </radialGradient>
+    <clipPath id="clip"><circle cx="24" cy="24" r="20"/></clipPath>
+  </defs>
+  <circle cx="24" cy="24" r="20" fill="url(#light)"/>
+  <circle cx="19.4" cy="28.6" r="17.6" fill="#04060d" clip-path="url(#clip)"/>
+  <circle cx="24" cy="24" r="19.6" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="0.8"/>
+</svg>

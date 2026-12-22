@@ -39,9 +39,9 @@ def check_settings() -> bool:
 
     # `gemini_api_key` authenticates the LLM *and* the embeddings, so a missing
     # one takes down both the conversation and retrieval. It comes from the
-    # repo-root .env, unlike the other two, which is exactly the mistake this
+    # repo-root .env, unlike the Sarvam key, which is exactly the mistake this
     # check exists to catch.
-    for name in ("gemini_api_key", "deepgram_api_key", "cartesia_api_key"):
+    for name in ("gemini_api_key", "sarvam_api_key"):
         present = bool(getattr(settings, name))
         print(f"  {name:<15} {'set' if present else 'NOT SET'}")
         ok &= present

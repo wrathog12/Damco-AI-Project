@@ -12,6 +12,7 @@ Bhasha-Agent backend — FastAPI + Pipecat.
     DELETE /api/me/profile      forget them, keeping the account
     DELETE /api/me/history      forget the transcripts and scheme history
     GET    /api/me/eligible     which schemes the stored profile qualifies for
+    GET    /api/ice-servers     STUN/TURN servers for the browser's peer connection
     POST   /api/offer           WebRTC signalling — starts one voice session per caller
     PATCH  /api/offer           trickle ICE for the above
     GET    /client              Pipecat's prebuilt dev UI, for testing without the frontend
@@ -84,7 +85,7 @@ from tools.events import EventCollector
 from tools.registry import ToolContext
 from voice import llm
 from voice.pipeline import run_session
-from voice.transport import ice_servers
+from voice.transport import browser_ice_servers, ice_servers
 
 
 @asynccontextmanager
@@ -149,6 +150,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
+    allow_origin_regex=settings.cors_origin_regex or None,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -588,6 +590,18 @@ async def offer(
 
     return await _webrtc.handle_web_request(
         request=request, webrtc_connection_callback=on_connection)
+
+
+@app.get("/api/ice-servers")
+async def get_ice_servers():
+    """STUN/TURN servers for the browser's peer connection.
+
+    The frontend fetches this before every call instead of baking servers into
+    its build, so a TURN credential rotation is a backend env change only. On a
+    PaaS like Render, where UDP cannot reach the server, the TURN entry here is
+    what makes a call connect at all.
+    """
+    return {"iceServers": browser_ice_servers()}
 
 
 @app.patch("/api/offer")

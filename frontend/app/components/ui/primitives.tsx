@@ -28,7 +28,7 @@ type Tone = "neutral" | "primary" | "accent" | "success" | "warning" | "danger";
 const TONES: Record<Tone, string> = {
   neutral: "bg-surface-2 text-ink-muted border-line",
   primary: "bg-primary-soft text-primary border-primary/25",
-  accent: "bg-accent-soft text-on-accent border-accent/35",
+  accent: "bg-accent-soft text-accent-strong border-accent/35",
   success: "bg-success-soft text-success border-success/30",
   warning: "bg-warning-soft text-warning border-warning/35",
   danger: "bg-danger-soft text-danger border-danger/30",

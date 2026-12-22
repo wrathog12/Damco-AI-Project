@@ -48,6 +48,7 @@ from pipecat.frames.frames import (
     BotStoppedSpeakingFrame,
     EndWorkerFrame,
     Frame,
+    InterruptionFrame,
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
     LLMMessagesAppendFrame,
@@ -65,8 +66,8 @@ from pipecat.processors.aggregators.llm_response_universal import (
     LLMUserAggregatorParams,
 )
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
-from pipecat.services.cartesia.tts import CartesiaTTSService, CartesiaTTSSettings
-from pipecat.services.deepgram.stt import DeepgramSTTService, DeepgramSTTSettings
+from pipecat.services.sarvam.stt import SarvamSTTService, SarvamSTTSettings
+from pipecat.services.sarvam.tts import SarvamTTSService, SarvamTTSSettings
 from pipecat.services.google.llm import GoogleLLMService, GoogleLLMSettings
 from pipecat.workers.runner import WorkerRunner
 
@@ -87,7 +88,7 @@ from voice.prompts import (
 from voice.quota_gate import QuotaGate
 from voice.transport import create_transport
 
-# Deepgram's language code → the name to put in front of the user's words.
+# The STT's language code (short form) → the name to put in front of the user's words.
 # Romanised Hinglish is why this exists: "mujhe scholarship chahiye" in Latin
 # script is genuinely ambiguous to the model, and answering a Hindi speaker in
 # English is the complaint this system gets most.
@@ -108,9 +109,15 @@ _LANGUAGE_NAMES = {
 # place that sends it, the way CARD_EVENT and END_EVENT live next to their tools.
 QUOTA_EVENT = "quota"
 
-# Languages the Cartesia voice can be switched to mid-call. Anything else keeps
-# the current setting rather than sending Cartesia a code it will reject.
-_TTS_LANGUAGES = {"en", "hi", "bn", "mr", "gu", "ta", "te", "kn", "ml", "pl"}
+# RTVI client-message type the frontend's Stop button sends: cut the agent off
+# mid-sentence without ending the call. Same effect as the caller talking over
+# it (barge-in), for when they would rather not have to.
+STOP_SPEAKING_MESSAGE = "stop_speaking"
+
+# Languages the Sarvam Bulbul voice can be switched to mid-call. Anything else
+# keeps the current setting rather than sending Sarvam a code it will reject.
+# Pipecat maps the short code to Sarvam's form ("hi" → "hi-IN").
+_TTS_LANGUAGES = {"en", "hi", "bn", "mr", "gu", "ta", "te", "kn", "ml", "pa", "or"}
 
 
 def _language_code(language: Any) -> str | None:
@@ -122,9 +129,10 @@ def _language_code(language: Any) -> str | None:
 
 
 class LanguageTagger(FrameProcessor):
-    """Tells the LLM — and Cartesia — which language the caller just used.
+    """Tells the LLM — and the TTS — which language the caller just used.
 
-    Deepgram Nova-3's `multi` mode reports a language per utterance; that report
+    Sarvam Saaras, with language auto-detection, reports a language per
+    utterance; that report
     is the only language signal in the system, and v1 spent it by pasting
     `[User is speaking Hindi]` onto the front of the user's transcript. That
     worked but put scaffolding inside the conversation: the text went into
@@ -220,6 +228,8 @@ class TranscriptRecorder:
       LLM. Not `TTSTextFrame`: with a service that reports word timestamps —
       Cartesia does — those arrive one word at a time with their own spacing
       rules, so reassembling a sentence from them is fiddly for no gain.
+      (Cartesia was the TTS when this was written; the reasoning stands for any
+      service that emits per-word frames.)
 
     Hence a recorder plus two `TranscriptTap`s rather than one processor.
 
@@ -292,21 +302,19 @@ class TranscriptTap(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
-def _build_services() -> tuple[DeepgramSTTService, GoogleLLMService, CartesiaTTSService]:
-    stt = DeepgramSTTService(
-        api_key=cfg.deepgram_api_key,
-        settings=DeepgramSTTSettings(
+def _build_services() -> tuple[SarvamSTTService, GoogleLLMService, SarvamTTSService]:
+    stt = SarvamSTTService(
+        api_key=cfg.sarvam_api_key,
+        settings=SarvamSTTSettings(
             model=cfg.stt_model,
-            # "multi" — code-switching. See config.stt_live_language.
-            language=cfg.stt_live_language,
-            interim_results=True,
-            punctuate=True,
-            smart_format=True,
-            # See config: without these two, one utterance arrives as several
-            # finals and the LLM answers the first fragment.
-            endpointing=cfg.stt_endpointing_ms,
-            utterance_end_ms=cfg.stt_utterance_end_ms,
+            # language=None → Sarvam auto-detects per utterance and reports it,
+            # which is the only language signal LanguageTagger gets. Pinning a
+            # language here silently makes the agent monolingual.
+            language=None,
         ),
+        # vad_signals is left off on purpose: turn-taking stays with the local
+        # Silero VAD + SmartTurnAnalyzerV3 in the user aggregator, and the
+        # service flushes Sarvam when that VAD says the user stopped speaking.
     )
     llm = GoogleLLMService(
         api_key=cfg.gemini_api_key,
@@ -323,12 +331,11 @@ def _build_services() -> tuple[DeepgramSTTService, GoogleLLMService, CartesiaTTS
                 thinking_level=cfg.llm_thinking_level),
         ),
     )
-    tts = CartesiaTTSService(
-        api_key=cfg.cartesia_api_key,
-        # `voice` on the settings, not the deprecated `voice_id=` argument.
+    tts = SarvamTTSService(
+        api_key=cfg.sarvam_api_key,
         # `language` is the starting point only — LanguageTagger retunes it with
         # a TTSUpdateSettingsFrame when the caller switches language.
-        settings=CartesiaTTSSettings(
+        settings=SarvamTTSSettings(
             model=cfg.tts_model,
             voice=cfg.tts_voice_id,
             language="hi",
@@ -432,7 +439,7 @@ async def run_session(
         # We hang up ourselves so the client is told why first.
         cancel_on_idle_timeout=False,
         # Pipecat's default is 20s, and one cold session here spends ~13s of it
-        # connecting Deepgram and Cartesia and warming the lazy imports. Two
+        # connecting the STT and TTS services and warming the lazy imports. Two
         # callers connecting at the same moment therefore blew the budget and both
         # pipelines were torn down before the greeting — the caller hears *nothing*
         # and the only clue is a dangling `greeting` task. This is a ceiling, not a
@@ -513,6 +520,14 @@ async def run_session(
             await worker.queue_frames([TTSSpeakFrame(GREETING)])
 
         worker.create_task(greet(), name="greeting")
+
+    @worker.rtvi.event_handler("on_client_message")
+    async def _on_client_message(_rtvi, message):
+        if message.type == STOP_SPEAKING_MESSAGE:
+            log.info("client pressed stop: interrupting the bot")
+            # What the worker itself queues for an InterruptionWorkerFrame: it
+            # cancels the in-flight LLM reply and flushes queued TTS audio.
+            await worker.queue_frame(InterruptionFrame())
 
     @transport.event_handler("on_client_disconnected")
     async def _on_disconnected(_transport, _client):

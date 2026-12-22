@@ -138,7 +138,7 @@ async def main():
         # ════════════════════════════════════════════════
         divider(f"3. LLM (Google AI {settings.llm_model})")
 
-        # Read from the *repo-root* .env, unlike the Deepgram and Cartesia keys
+        # Read from the *repo-root* .env, unlike the Sarvam key
         # below — it is the same key the embeddings above already used.
         if not settings.gemini_api_key:
             print("  [SKIP] GEMINI_API_KEY not set, skipping LLM test")
@@ -171,12 +171,12 @@ async def main():
             await llm.close_client()
 
         # ════════════════════════════════════════════════
-        # 4. STT (Deepgram) — requires API key
+        # 4. STT (Sarvam) — requires API key
         # ════════════════════════════════════════════════
-        divider("4. STT (Deepgram Nova-3, batch — baseline only)")
+        divider(f"4. STT (Sarvam {settings.stt_model}, batch — baseline only)")
 
-        if not settings.deepgram_api_key or settings.deepgram_api_key.startswith("xxx"):
-            print("  [SKIP] DEEPGRAM_API_KEY not set, skipping STT test")
+        if not settings.sarvam_api_key or settings.sarvam_api_key.startswith("xxx"):
+            print("  [SKIP] SARVAM_API_KEY not set, skipping STT test")
             timings["stt"] = None
         else:
             import numpy as np
@@ -191,12 +191,12 @@ async def main():
             timings["stt"] = t
 
         # ════════════════════════════════════════════════
-        # 5. TTS (Cartesia) — requires API key
+        # 5. TTS (Sarvam) — requires API key
         # ════════════════════════════════════════════════
-        divider("5. TTS (Cartesia Sonic, batch — baseline only)")
+        divider(f"5. TTS (Sarvam {settings.tts_model}, batch — baseline only)")
 
-        if not settings.cartesia_api_key or settings.cartesia_api_key.startswith("xxx"):
-            print("  [SKIP] CARTESIA_API_KEY not set, skipping TTS test")
+        if not settings.sarvam_api_key or settings.sarvam_api_key.startswith("xxx"):
+            print("  [SKIP] SARVAM_API_KEY not set, skipping TTS test")
             timings["tts_short"] = None
             timings["tts_hindi"] = None
         else:

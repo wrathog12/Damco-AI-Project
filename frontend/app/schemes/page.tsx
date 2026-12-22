@@ -149,11 +149,11 @@ export default function SchemesPage() {
         <>
           <Card className="mb-5 flex flex-wrap items-center justify-between gap-3 border-accent/35 bg-accent-soft p-5">
             <div>
-              <p className="text-2xl font-extrabold text-on-accent">
+              <p className="text-2xl font-extrabold text-accent-strong">
                 {data.eligible_count.toLocaleString("en-IN")}{" "}
                 {data.eligible_count === 1 ? "scheme" : "schemes"}
               </p>
-              <p className="text-[0.9375rem] text-on-accent/85">
+              <p className="text-[0.9375rem] text-ink-muted">
                 out of {data.total.toLocaleString("en-IN")}, using{" "}
                 {data.profile_fields.length} of your details
               </p>

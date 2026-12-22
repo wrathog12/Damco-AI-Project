@@ -103,15 +103,15 @@ def cookie_kwargs() -> dict:
     ride along on the top-level navigation that starts a session while still
     blocking it on cross-site subrequests.
 
-    `secure` is **not** set here: it would stop the cookie working on
-    `http://localhost`, which is the whole development story. It must be turned on
-    for any deployment that is not localhost — the deployment checklist item, not
-    a code default that silently breaks local work.
+    `secure` follows `COOKIE_SECURE`: off for `http://localhost`, which is the
+    whole development story, and on in any HTTPS deployment (render.yaml sets it).
     """
     return {
         "key": settings.anon_cookie_name,
         "httponly": True,
-        "samesite": "lax",
+        "samesite": settings.cookie_samesite,
+        # SameSite=None is only honoured on a Secure cookie.
+        "secure": settings.cookie_secure or settings.cookie_samesite == "none",
         "max_age": settings.anon_cookie_ttl_days * 24 * 60 * 60,
         "path": "/",
     }

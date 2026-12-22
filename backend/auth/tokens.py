@@ -174,7 +174,11 @@ def refresh_cookie_kwargs() -> dict:
     return {
         "key": settings.refresh_cookie_name,
         "httponly": True,
-        "samesite": "strict",
+        # "strict" unless the deployment needs cross-site cookies at all
+        # (COOKIE_SAMESITE=none — frontend calling the API host directly), in
+        # which case strict would drop it on every refresh.
+        "samesite": "none" if settings.cookie_samesite == "none" else "strict",
+        "secure": settings.cookie_secure or settings.cookie_samesite == "none",
         "max_age": settings.refresh_token_ttl_days * 24 * 60 * 60,
         "path": "/api/auth",
     }

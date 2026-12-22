@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { AudioLines, ListChecks, UserRound } from "lucide-react";
 import { useSession } from "../providers";
 import LanguageSwitcher from "./LanguageSwitcher";
+import Logo from "./Logo";
 import QuotaPill from "./QuotaPill";
-import ThemeToggle from "./ThemeToggle";
 import { cn } from "@/lib/cn";
 
 const NAV = [
@@ -24,40 +25,35 @@ function isActive(pathname: string, href: string) {
 export default function SiteHeader() {
   const pathname = usePathname();
   const { authenticated, ready } = useSession();
+  const headerRef = useRef<HTMLElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+
+  // Publish the real heights as CSS variables (`--header-h`, `--mobile-nav-h`),
+  // so a full-screen page can size itself exactly instead of guessing: the
+  // header's height changes with font loading, zoom and the sign-in button.
+  useEffect(() => {
+    const root = document.documentElement;
+    const observer = new ResizeObserver(() => {
+      const header = headerRef.current?.getBoundingClientRect().height ?? 0;
+      const nav = navRef.current?.getBoundingClientRect().height ?? 0;
+      root.style.setProperty("--header-h", `${header}px`);
+      root.style.setProperty("--mobile-nav-h", `${nav}px`);
+    });
+    if (headerRef.current) observer.observe(headerRef.current);
+    if (navRef.current) observer.observe(navRef.current);
+    return () => observer.disconnect();
+  }, []);
 
   return (
     <>
-      <header className="sticky top-0 z-40 border-b border-line bg-canvas/85 backdrop-blur-xl">
+      <header ref={headerRef} className="sticky top-0 z-40 border-b border-line/60 bg-canvas/70 backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2.5 sm:px-6">
           <Link
             href="/"
-            className="flex shrink-0 items-center gap-2.5 rounded-xl py-1 pr-2"
+            className="group flex shrink-0 items-center rounded-xl py-1 pr-2"
             aria-label="Bhasha, home"
           >
-            <span
-              aria-hidden
-              className="grid size-9 place-items-center rounded-xl bg-primary text-on-primary shadow-card"
-            >
-              {/* A speech mark, not a microphone: the product is a conversation,
-                  and half of it is typed. */}
-              <svg viewBox="0 0 24 24" className="size-5" fill="none" aria-hidden>
-                <path
-                  d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H9l-5 4v-4Z"
-                  stroke="currentColor"
-                  strokeWidth="1.9"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d="M8.5 10h.01M12 10h.01M15.5 10h.01"
-                  stroke="currentColor"
-                  strokeWidth="2.6"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </span>
-            <span className="text-[1.35rem] leading-none font-extrabold tracking-[-0.03em] text-ink">
-              Bhasha
-            </span>
+            <Logo />
           </Link>
 
           <nav aria-label="Main" className="hidden md:flex md:items-center md:gap-1">
@@ -81,7 +77,6 @@ export default function SiteHeader() {
           <div className="ml-auto flex items-center gap-2">
             <QuotaPill />
             <LanguageSwitcher compact />
-            <ThemeToggle />
             {/* A link, not a `<Button>` wrapping one: `button > a` is invalid
                 markup and gives the row two focus stops for one action. */}
             {ready && !authenticated && (
@@ -104,6 +99,7 @@ export default function SiteHeader() {
           to reach — and a hamburger hides the two surfaces (eligible schemes, my
           details) that are the reason to sign in at all. */}
       <nav
+        ref={navRef}
         aria-label="Main"
         className={cn(
           "fixed inset-x-0 bottom-0 z-40 border-t border-line bg-canvas/95 backdrop-blur-xl md:hidden",

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Health } from "@/lib/types";
@@ -18,6 +19,7 @@ import type { Health } from "@/lib/types";
  * than a privacy promise the deployment is not actually keeping.
  */
 export default function SiteFooter() {
+  const pathname = usePathname();
   const [health, setHealth] = useState<Health | null>(null);
 
   useEffect(() => {
@@ -37,6 +39,10 @@ export default function SiteFooter() {
   }, []);
 
   const encrypted = health?.privacy?.profiles_enabled;
+
+  // The voice stage is a full-screen page; a footer under it would only be
+  // reached by scrolling past the art. The other pages keep it.
+  if (pathname === "/") return null;
 
   return (
     <footer className="mt-16 border-t border-line bg-surface-2/60 pb-24 md:pb-0">

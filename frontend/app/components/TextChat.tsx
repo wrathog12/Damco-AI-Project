@@ -210,7 +210,7 @@ export default function TextChat({ onCard, language }: TextChatProps) {
       </form>
 
       {quota && !quota.allowed && (
-        <p className="border-t border-line bg-accent-soft px-4 py-3 text-[0.9375rem] text-on-accent sm:px-6">
+        <p className="border-t border-line bg-accent-soft px-4 py-3 text-[0.9375rem] text-accent-strong sm:px-6">
           You have used today&apos;s free turns. Signing in with your phone number
           raises the limit to {quota.authenticated ? quota.limit : 100} turns a day.
         </p>

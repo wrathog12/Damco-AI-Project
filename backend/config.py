@@ -10,9 +10,21 @@ Two .env files are read, in increasing order of priority:
   2. backend/.env       — application secrets (API keys)
 """
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+# A list setting that reads naturally from one env var on a hosting dashboard:
+# `CORS_ORIGINS=https://a.vercel.app,http://localhost:3000`. Plain `list[str]`
+# would demand JSON there, which is easy to get wrong in a web form.
+CsvList = Annotated[list[str], NoDecode]
+
+# Query parameters that libpq (and so every hosted-Postgres dashboard) puts in a
+# connection string but asyncpg rejects as unknown keyword arguments.
+_LIBPQ_ONLY_PARAMS = {"sslmode", "channel_binding", "options", "gssencmode",
+                      "target_session_attrs", "connect_timeout"}
 
 BACKEND_DIR = Path(__file__).resolve().parent
 REPO_ROOT = BACKEND_DIR.parent
@@ -27,10 +39,9 @@ class Settings(BaseSettings):
 
     # ── API Keys ────────────────────────────────────────
     # The LLM's key is `gemini_api_key` below, not here: it is shared with the
-    # embeddings and lives in the repo-root .env, while these two are the
-    # backend's own.
-    deepgram_api_key: str = ""
-    cartesia_api_key: str = ""
+    # embeddings and lives in the repo-root .env, while this one is the
+    # backend's own. One Sarvam key covers both STT (Saaras) and TTS (Bulbul).
+    sarvam_api_key: str = ""
 
     # ── Ingestion ───────────────────────────────────────
     # myScheme's x-api-key. Leave blank to let ingestion harvest it from the
@@ -56,7 +67,16 @@ class Settings(BaseSettings):
 
     # ── Postgres ────────────────────────────────────────
     # Async driver for the app; Alembic swaps in psycopg2 itself.
+    #
+    # Paste the connection string a host gives you as-is — Neon, Supabase and
+    # Render all hand out `postgres://…?sslmode=require`. The validator below
+    # rewrites it for asyncpg (driver prefix, `sslmode` → `ssl`).
     database_url: str = "postgresql+asyncpg://bhasha:bhasha@localhost:5432/bhasha"
+    # Free hosted Postgres plans cap connections low (Neon/Supabase free: tens,
+    # not hundreds), and Render's free web service runs one process. 5 + 5 is
+    # plenty for a handful of concurrent callers; raise it on a bigger plan.
+    db_pool_size: int = 5
+    db_max_overflow: int = 5
 
     # ── Qdrant ──────────────────────────────────────────
     qdrant_url: str = "http://localhost:6333"
@@ -160,7 +180,7 @@ class Settings(BaseSettings):
     #
     # Counted in conversation TURNS, not minutes or sessions. A turn is one
     # user utterance that reaches the LLM. Minutes would track cost more closely
-    # (Deepgram, Cartesia and Gemini all bill by audio duration) — that is a known
+    # (Sarvam STT bills by audio duration, Sarvam TTS by characters) — that is a known
     # trade, taken because turns are the unit a user can actually understand from
     # a spoken sentence, and because it is enforceable without the pipeline having
     # to report session duration on close.
@@ -186,10 +206,18 @@ class Settings(BaseSettings):
     # See voice/transport.py — each option's own settings are below it.
     transport: Literal["smallwebrtc", "daily", "livekit"] = "smallwebrtc"
 
-    # smallwebrtc: comma-separated STUN/TURN URLs. Empty is fine on localhost and
-    # on most home networks; a symmetric-NAT or carrier-grade-NAT caller needs a
-    # TURN server (coturn) here or the peer connection never completes.
-    ice_servers: list[str] = ["stun:stun.l.google.com:19302"]
+    # smallwebrtc: comma-separated STUN URLs. Enough on localhost and on most
+    # home networks.
+    ice_servers: CsvList = ["stun:stun.l.google.com:19302"]
+    # TURN relay — **required when the backend runs on Render** (or any PaaS):
+    # those platforms only route inbound HTTP, so UDP media cannot reach the
+    # server directly and both peers must relay through TURN. Free options:
+    # Metered.ca Open Relay or Cloudflare Realtime TURN. Comma-separated URLs,
+    # e.g. `turn:global.relay.metered.ca:80,turns:global.relay.metered.ca:443?transport=tcp`.
+    # The same servers are handed to the browser by GET /api/ice-servers.
+    turn_urls: CsvList = []
+    turn_username: str = ""
+    turn_credential: str = ""
 
     daily_api_key: str = ""
     daily_room_url: str = ""
@@ -253,45 +281,84 @@ class Settings(BaseSettings):
     # switching back to a 2.5 model means changing the field, not just the value.
     llm_thinking_level: str = "minimal"
 
-    # ── TTS ─────────────────────────────────────────────
-    tts_voice_id: str = "638efaaa-4d0c-442e-b701-3fae16aad012"  # Cartesia: Hindi Female
-    # `sonic-2` was sunsetted — Cartesia now answers every request for it with
-    # `400 Model sunsetted`, which silenced the agent completely. Still reachable
-    # on this account: `sonic-3` (current flagship), `sonic-2-2025-04-16` (the
-    # pinned snapshot of the old default) and `sonic-turbo` (lower latency, lower
-    # quality — the one to measure against in P5).
-    tts_model: str = "sonic-3"
+    # ── TTS — Sarvam Bulbul ─────────────────────────────
+    # Speaker name, not an ID. bulbul:v3 voices include priya, ritu, neha,
+    # pooja, simran, kavya, ishita, shreya, roopa (female) and shubh, aditya,
+    # rahul, rohan, amit, dev, varun, kabir (male). Every voice speaks every
+    # supported language, so LanguageTagger only changes the language code.
+    tts_voice_id: str = "priya"
+    # bulbul:v2 is deprecated and rejected by Sarvam's API.
+    tts_model: str = "bulbul:v3"
 
-    # ── STT ─────────────────────────────────────────────
-    stt_model: str = "nova-3"
-    stt_language: str = "hi"  # batch fallback's default when detection is absent
-    # Nova-3's code-switching mode — one stream, any of the supported languages,
-    # and it reports which one it heard. That report is the only language signal
-    # the LLM gets (see voice/pipeline.py's LanguageTagger), so this must stay
-    # "multi": pinning a single language silently makes the agent monolingual.
-    stt_live_language: str = "multi"
-    # Deepgram's streaming default is `endpointing=10`, i.e. finalise a
-    # transcript after 10ms of silence. That is far shorter than the pause a
-    # person leaves between words, so one sentence arrives as several finals —
-    # and since the turn analyser closes the turn on its own clock, inference
-    # can fire on the first fragment. Measured: "Bihar mein education scheme
-    # dikhao" reached the LLM as just "बिहार", which it answered by searching for
-    # health insurance. 300ms is Deepgram's own conversational recommendation.
-    stt_endpointing_ms: int = 300
-    # Deepgram's UtteranceEnd event, its slower backstop for "they have really
-    # stopped". Needs interim_results, which is on.
-    stt_utterance_end_ms: int = 1000
+    # ── STT — Sarvam Saaras ─────────────────────────────
+    # Streaming, with language auto-detection on every utterance. That report is
+    # the only language signal the LLM gets (see voice/pipeline.py's
+    # LanguageTagger). Pipecat 1.9 also accepts "saaras:v4".
+    stt_model: str = "saaras:v3"
+    stt_language: str = "hi"  # batch benchmark's default when detection is absent
+    # Endpointing is no longer tuned here: Sarvam is flushed when the local
+    # Silero VAD + SmartTurnAnalyzerV3 decide the user stopped speaking, so
+    # one sentence is not split into several finals the way Deepgram's 10ms
+    # default split it.
 
     # ── Server ──────────────────────────────────────────
     host: str = "0.0.0.0"
     port: int = 8000
     # Comma-separated in .env, e.g. CORS_ORIGINS=http://localhost:3000,https://app.example.com
-    cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+    # Only needed when the browser calls the backend *directly*. In the
+    # recommended setup the Vercel frontend proxies /api/* to Render, so the
+    # browser never makes a cross-origin request and this list does not matter.
+    cors_origins: CsvList = ["http://localhost:3000", "http://127.0.0.1:3000"]
+    # Optional regex for origins that cannot be listed, e.g. Vercel preview
+    # deployments: `https://bhasha-.*\.vercel\.app`.
+    cors_origin_regex: str = ""
+
+    # ── Cookies ─────────────────────────────────────────
+    # `Secure` must be on for any HTTPS deployment and off for http://localhost,
+    # which is why it is a setting rather than a code default. render.yaml sets it.
+    cookie_secure: bool = False
+    # "lax" is right when the frontend proxies the API (same origin — the
+    # recommended setup). Set "none" (which forces Secure) only if the browser
+    # calls the Render URL directly from the Vercel domain; note that Safari and
+    # Chrome's third-party-cookie limits can still drop such cookies.
+    cookie_samesite: Literal["lax", "strict", "none"] = "lax"
+
+    @field_validator("ice_servers", "turn_urls", "cors_origins", mode="before")
+    @classmethod
+    def _split_csv(cls, value):
+        if isinstance(value, str):
+            return [part.strip() for part in value.split(",") if part.strip()]
+        return value
+
+    @field_validator("database_url", mode="after")
+    @classmethod
+    def _asyncpg_url(cls, value: str) -> str:
+        """Accept a hosted provider's libpq URL and make it asyncpg-shaped."""
+        parts = urlsplit(value)
+        scheme = parts.scheme
+        if scheme in ("postgres", "postgresql", "postgresql+psycopg2"):
+            scheme = "postgresql+asyncpg"
+        query = dict(parse_qsl(parts.query))
+        sslmode = query.pop("sslmode", None)
+        for key in _LIBPQ_ONLY_PARAMS:
+            query.pop(key, None)
+        if sslmode and sslmode != "disable" and "ssl" not in query:
+            query["ssl"] = "require"
+        return urlunsplit((scheme, parts.netloc, parts.path,
+                           urlencode(query), parts.fragment))
 
     @property
     def sync_database_url(self) -> str:
-        """Same database, psycopg2 driver — Alembic runs migrations synchronously."""
-        return self.database_url.replace("+asyncpg", "+psycopg2")
+        """Same database, psycopg2 driver — Alembic runs migrations synchronously.
+
+        asyncpg's `ssl=require` is libpq's `sslmode=require`.
+        """
+        parts = urlsplit(self.database_url.replace("+asyncpg", "+psycopg2"))
+        query = dict(parse_qsl(parts.query))
+        if query.pop("ssl", None):
+            query["sslmode"] = "require"
+        return urlunsplit((parts.scheme, parts.netloc, parts.path,
+                           urlencode(query), parts.fragment))
 
 
 settings = Settings()
