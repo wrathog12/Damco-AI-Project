@@ -223,6 +223,30 @@ async def upsert_points(client: AsyncQdrantClient, collection: str,
 
 
 # ── read path ───────────────────────────────────────────────────────────
+async def sparse_search(
+    client: AsyncQdrantClient,
+    collection: str,
+    *,
+    sparse_indices: Sequence[int],
+    sparse_values: Sequence[float],
+    query_filter: models.Filter | None,
+    limit: int = 5,
+) -> list[models.ScoredPoint]:
+    """Keyword-only (BM25) ranking, for when the question cannot be embedded.
+
+    Needs no API at all — the sparse vector is computed locally — so search
+    keeps working when the embedding quota runs out, just less semantically.
+    """
+    result = await client.query_points(
+        collection_name=collection,
+        query=models.SparseVector(indices=list(sparse_indices),
+                                  values=list(sparse_values)),
+        using=SPARSE, query_filter=query_filter, limit=limit,
+        with_payload=True,
+    )
+    return result.points
+
+
 async def hybrid_search(
     client: AsyncQdrantClient,
     collection: str,

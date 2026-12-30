@@ -55,6 +55,9 @@ def parse_args() -> argparse.Namespace:
                    help="re-fetch schemes already on disk")
     p.add_argument("--no-documents", action="store_true",
                    help="skip the documents_required sub-resource")
+    p.add_argument("--include-site-only", action="store_true",
+                   help="also harvest schemes the website lists but the public "
+                        "API's index leaves out (~500 as of Dec 2026)")
     p.add_argument("--refresh-key", action="store_true",
                    help="harvest a fresh x-api-key before starting")
     p.add_argument("--out", default=str(OUT_ROOT))
@@ -91,9 +94,17 @@ async def main() -> int:
 
         if args.stage in ("index", "all"):
             items = await h.harvest_index()
+            if args.include_site_only:
+                items += await h.harvest_site_index({i["slug"] for i in items})
         else:
             items = h.load_index()
             print(f"[index] loaded {len(items)} slugs from disk")
+            if args.include_site_only:
+                extras = h.load_site_index()
+                if not extras:
+                    extras = await h.harvest_site_index({i["slug"] for i in items})
+                items += extras
+                print(f"[site] + {len(extras)} site-only slugs")
 
         if args.stage in ("details", "all"):
             await h.harvest_schemes(items, limit=args.limit)

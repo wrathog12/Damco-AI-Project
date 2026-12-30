@@ -55,16 +55,30 @@ class GeminiEmbedder:
         concurrency: int = 8,
         attempts: int = 6,
     ) -> None:
-        key = api_key or settings.gemini_api_key
-        if not key:
-            raise EmbeddingError(
-                "GEMINI_API_KEY is empty — set it in the repo-root .env")
         self.model = model or settings.embedding_model
         self.dim = dim or settings.embedding_dim
         if self.dim not in SUPPORTED_DIMS:
             raise EmbeddingError(
                 f"embedding_dim={self.dim} unsupported; pick one of {SUPPORTED_DIMS}")
-        self._client = genai.Client(api_key=key)
+        if settings.embedding_via_vertex:
+            # Same model through Vertex AI (Google Cloud, postpaid billing)
+            # instead of an AI Studio key. Auth is Application Default
+            # Credentials: `gcloud auth application-default login` locally, or
+            # GOOGLE_APPLICATION_CREDENTIALS pointing at a service-account file.
+            # Vectors match the AI Studio ones for the same model and dim, so an
+            # index built here can be queried with an AI Studio key.
+            if not settings.vertex_project:
+                raise EmbeddingError(
+                    "EMBEDDING_VIA_VERTEX is on but VERTEX_PROJECT is empty")
+            self._client = genai.Client(vertexai=True,
+                                        project=settings.vertex_project,
+                                        location=settings.vertex_location)
+        else:
+            key = api_key or settings.gemini_api_key
+            if not key:
+                raise EmbeddingError(
+                    "GEMINI_API_KEY is empty — set it in the repo-root .env")
+            self._client = genai.Client(api_key=key)
         self._sem = asyncio.Semaphore(concurrency)
         self._attempts = attempts
         self.stats = {"requests": 0, "retries": 0, "rate_limited": 0}

@@ -59,7 +59,10 @@ async def create() -> Resources:
     embedder: GeminiEmbedder | None = None
     error: str | None = None
     try:
-        embedder = GeminiEmbedder(concurrency=4)
+        # Two attempts, not the bulk-indexing six: this embeds a caller's question
+        # mid-call, and if the quota is spent a keyword-only search now beats a
+        # semantic one minutes later (see services/schemes.py::_rank).
+        embedder = GeminiEmbedder(concurrency=4, attempts=2)
     except Exception as exc:                                  # noqa: BLE001
         error = f"{type(exc).__name__}: {exc}"
         print(f"[data] embeddings unavailable, semantic search disabled: {error}")

@@ -66,6 +66,22 @@ def _read_spike_capture() -> str | None:
     return None
 
 
+SCHEME_PAGE = "https://www.myscheme.gov.in/schemes"
+PROXY_SEARCH = ("https://www.myscheme.gov.in/api/apisetu/search/schemes"
+                "?lang=en&q=%5B%5D&keyword=&sort=&from=0&size=1")
+
+
+async def _any_slug(ctx) -> str | None:
+    """One real scheme slug, from the site's own (keyless) search proxy."""
+    try:
+        resp = await ctx.request.get(PROXY_SEARCH, headers={
+            "Accept": "application/json", "Referer": SEARCH_PAGE})
+        items = (((await resp.json()).get("data") or {}).get("hits") or {}).get("items") or []
+        return (items[0].get("fields") or {}).get("slug") if items else None
+    except Exception:          # any failure just means "no fallback page"
+        return None
+
+
 async def harvest_key() -> str:
     """Load the real site and intercept the header the SPA sends."""
     from playwright.async_api import async_playwright
@@ -88,6 +104,17 @@ async def harvest_key() -> str:
             await page.goto(SEARCH_PAGE, wait_until="domcontentloaded", timeout=60_000)
             # The scheme list is fetched client-side after hydration.
             await page.wait_for_timeout(8_000)
+
+            if not found:
+                # Since late 2026 the search page calls a same-origin proxy
+                # (`/api/apisetu/...`) that adds the key server-side, so it never
+                # shows one. Scheme pages still call api.myscheme.gov.in directly
+                # with the header — so open one. Its slug comes from that proxy.
+                slug = await _any_slug(ctx)
+                if slug:
+                    await page.goto(f"{SCHEME_PAGE}/{slug}",
+                                    wait_until="domcontentloaded", timeout=60_000)
+                    await page.wait_for_timeout(10_000)
         finally:
             await browser.close()
 

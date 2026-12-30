@@ -197,6 +197,48 @@ class Harvester:
         print(f"[index] saved -> {self.out_root / 'index.json'}")
         return items
 
+    async def harvest_site_index(self, known: set[str]) -> list[dict]:
+        """Schemes the website lists but the API index does not.
+
+        Same index fields as `harvest_index` (the site's are a superset), so the
+        loader treats them identically. Saved to `site_index.json`.
+        """
+        extras: list[dict] = []
+        seen = set(known)
+        offset, total = 0, None
+        while total is None or offset < total:
+            page = await self.client.search_site(offset=offset, size=MAX_PAGE_SIZE)
+            hits = page.get("hits") or {}
+            total = int((hits.get("page") or {}).get("total")
+                        or (page.get("summary") or {}).get("total") or 0)
+            items = hits.get("items") or []
+            if not items:
+                break
+            for hit in items:
+                fields = hit.get("fields") or {}
+                slug = fields.get("slug")
+                if slug and slug not in seen:
+                    seen.add(slug)
+                    extras.append({"slug": slug, **fields})
+            offset += MAX_PAGE_SIZE
+            print(f"\r[site] {len(extras)} site-only schemes so far "
+                  f"({min(offset, total)}/{total} scanned)", end="", flush=True)
+        print()
+        (self.out_root / "site_index.json").write_text(
+            json.dumps({"fetched_at": time.time(), "total_reported": total,
+                        "total_collected": len(extras), "items": extras},
+                       ensure_ascii=False, indent=1),
+            encoding="utf-8")
+        print(f"[site] {len(extras)} schemes listed on the website but not in the "
+              f"API index -> site_index.json")
+        return extras
+
+    def load_site_index(self) -> list[dict]:
+        path = self.out_root / "site_index.json"
+        if not path.exists():
+            return []
+        return json.loads(path.read_text(encoding="utf-8"))["items"]
+
     def load_index(self) -> list[dict]:
         path = self.out_root / "index.json"
         if not path.exists():
@@ -292,8 +334,12 @@ class Harvester:
         ).hexdigest()
 
         self.schemes_dir.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(record, ensure_ascii=False, indent=1),
-                        encoding="utf-8")
+        # Write-then-rename: a run stopped mid-write must not leave a truncated
+        # file, because a resumed run skips any slug whose file already exists.
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(record, ensure_ascii=False, indent=1),
+                       encoding="utf-8")
+        tmp.replace(path)
         return "fetched"
 
     async def harvest_schemes(self, items: list[dict], limit: int | None = None) -> None:

@@ -29,6 +29,8 @@ from Pipecat's `app_resources`, and `/chat` from the FastAPI app state.
 """
 import re
 from decimal import Decimal
+
+from loguru import logger
 from typing import Any, Iterable, Sequence
 
 from sqlalchemy import func, select
@@ -326,12 +328,27 @@ async def _rank(res: Resources, *, text: str, query_filter,
                 limit: int) -> list[str]:
     """Ordered scheme ids for a query. Falls back to filter-only on no ranker."""
     if text and res.embedder is not None:
-        dense = await res.embedder.embed_query(text)
         indices, values = encode_query(text)
-        points = await qi.hybrid_search(
-            res.qdrant, res.collection, dense=dense,
-            sparse_indices=indices, sparse_values=values,
-            query_filter=query_filter, limit=limit)
+        try:
+            dense = await res.embedder.embed_query(text)
+        except Exception as exc:                            # noqa: BLE001
+            # Embedding quota spent (the free tier allows ~100 a day), key
+            # revoked, or the API is down. Keyword search still answers from the
+            # real corpus; failing the tool instead leaves the LLM to answer
+            # from memory, which is how it names schemes that do not exist.
+            logger.warning(f"query embedding failed, keyword-only search: "
+                           f"{type(exc).__name__}: {str(exc)[:120]}")
+            dense = None
+        if dense is not None:
+            points = await qi.hybrid_search(
+                res.qdrant, res.collection, dense=dense,
+                sparse_indices=indices, sparse_values=values,
+                query_filter=query_filter, limit=limit)
+        else:
+            points = await qi.sparse_search(
+                res.qdrant, res.collection,
+                sparse_indices=indices, sparse_values=values,
+                query_filter=query_filter, limit=limit)
     else:
         # No embedder (missing key) or nothing to embed. Structured lookups still
         # have to work, so scroll the filter unranked rather than return nothing.

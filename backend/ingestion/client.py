@@ -38,6 +38,14 @@ API_ROOT = "https://api.myscheme.gov.in"
 SEARCH_PATH = "/search/v6/schemes"
 DETAIL_PATH = "/schemes/v6/public/schemes"
 
+# The website's own same-origin proxy (`www.myscheme.gov.in/api/apisetu/...`),
+# which adds the key server-side. Since late 2026 it lists ~500 schemes the
+# public API's search index leaves out, and serves their details in the same
+# envelope and shape. Used only as a fallback — see `detail()` and `search_site()`.
+SITE_ROOT = "https://www.myscheme.gov.in"
+SITE_SEARCH_PATH = f"{SITE_ROOT}/api/apisetu/search/schemes"
+SITE_DETAIL_PATH = f"{SITE_ROOT}/api/apisetu/schemes"
+
 # Measured: 100 is accepted, 150 returns statusCode 412. Do not raise this.
 MAX_PAGE_SIZE = 100
 
@@ -333,13 +341,34 @@ class MySchemeClient:
         page = await self.search(offset=0, size=1, lang=lang, facets=facets)
         return int(page.get("summary", {}).get("total", 0))
 
+    async def search_site(self, *, offset: int = 0, size: int = MAX_PAGE_SIZE,
+                          lang: str = "en") -> dict:
+        """One page of the *website's* index, which is wider than the API's."""
+        data = await self._get(SITE_SEARCH_PATH, {
+            "lang": lang, "q": "[]", "keyword": "", "sort": "",
+            "from": str(offset), "size": str(size),
+        })
+        return data or {}
+
     async def detail(self, slug: str, lang: str = "en") -> dict | None:
-        """Full scheme record. `None` means the slug does not exist."""
-        return await self._get(DETAIL_PATH, {"slug": slug, "lang": lang})
+        """Full scheme record. `None` means the slug does not exist anywhere.
+
+        Tries the public API first, then the website's proxy: schemes listed only
+        on the site come back null from the API but complete from the proxy.
+        """
+        params = {"slug": slug, "lang": lang}
+        data = await self._get(DETAIL_PATH, params)
+        if data is None:
+            data = await self._get(SITE_DETAIL_PATH, params)
+        return data
 
     async def documents(self, scheme_id: str, lang: str = "en") -> dict | None:
         """`documents_required` lives on its own sub-resource, keyed by _id."""
-        return await self._get(f"{DETAIL_PATH}/{scheme_id}/documents", {"lang": lang})
+        params = {"lang": lang}
+        data = await self._get(f"{DETAIL_PATH}/{scheme_id}/documents", params)
+        if data is None:
+            data = await self._get(f"{SITE_DETAIL_PATH}/{scheme_id}/documents", params)
+        return data
 
 
 # ── helpers callers need because of the silent-fallback behaviour ────────

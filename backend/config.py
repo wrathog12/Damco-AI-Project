@@ -61,6 +61,13 @@ class Settings(BaseSettings):
     # model each row was embedded with so that is detectable rather than silent.
     gemini_api_key: str = ""
     embedding_model: str = "gemini-embedding-2"
+    # Embed through Vertex AI (Google Cloud billing) instead of the AI Studio
+    # key. Used for the one-off bulk index build; the running app can keep
+    # embedding queries with GEMINI_API_KEY, since the vectors are the same.
+    embedding_via_vertex: bool = False
+    vertex_project: str = ""
+    # "global": gemini-embedding-2 is not served from regional endpoints.
+    vertex_location: str = "global"
     # Matryoshka truncation: the model emits a long vector that can be cut to a
     # shorter prefix. Smaller = less Qdrant memory, slightly worse recall.
     embedding_dim: int = 1536
